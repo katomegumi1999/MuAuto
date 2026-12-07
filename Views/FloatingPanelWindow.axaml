@@ -1,0 +1,139 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MuAuto.ViewModels"
+        x:Class="MuAuto.Views.FloatingPanelWindow"
+        x:DataType="vm:MainViewModel"
+        Title="MuAuto 悬浮控制台"
+        Width="224"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="Manual">
+
+    <!-- 外层留 0 边距，圆角靠 Border 自己画；用透明窗口才能有真正的圆角 -->
+    <Border Background="{DynamicResource SystemChromeLowColor}"
+            BorderBrush="{DynamicResource SystemAccentColor}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="11,9"
+            Opacity="0.97">
+        <StackPanel Spacing="7">
+
+            <!-- 标题栏：整条可拖动 -->
+            <Grid x:Name="DragArea" ColumnDefinitions="*,Auto" Background="Transparent">
+                <!-- 用 Grid 而不是横向 StackPanel：StackPanel 给子元素的是无限宽度，
+                     TextTrimming 永远不会生效，长状态词会盖到右边的 ✕ 上 -->
+                <Grid ColumnDefinitions="Auto,Auto,*" VerticalAlignment="Center">
+                    <Image Grid.Column="0" Source="/Assets/logo-64.png" Width="17" Height="17" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1"
+                               Text="MuAuto"
+                               FontWeight="Bold"
+                               FontSize="13"
+                               Margin="6,0,7,0"
+                               VerticalAlignment="Center"/>
+                    <!-- 状态词用默认前景色而不是 SystemBaseMediumColor：
+                         中灰在小字号下对比度不足，看着"发灰发淡" -->
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding ShortStateText}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"/>
+                </Grid>
+
+                <Button Grid.Column="1"
+                        x:Name="HideButton"
+                        Content="✕"
+                        FontSize="12"
+                        Padding="7,2"
+                        Margin="6,0,0,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ToolTip.Tip="隐藏悬浮面板（可在托盘菜单重新打开）"/>
+            </Grid>
+
+            <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}"/>
+
+            <!-- 录制 -->
+            <Button HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="0,8"
+                    Command="{Binding ToggleRecordCommand}">
+                <TextBlock Text="{Binding RecordButtonText}" FontSize="12" FontWeight="SemiBold"/>
+            </Button>
+
+            <!-- 回放：开始/停止 + 暂停/继续 -->
+            <Grid ColumnDefinitions="*,Auto">
+                <Button Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Padding="0,8"
+                        Margin="0,0,4,0"
+                        Command="{Binding TogglePlayCommand}">
+                    <TextBlock Text="{Binding PlayButtonText}" FontSize="12" FontWeight="SemiBold"/>
+                </Button>
+
+                <Button Grid.Column="1"
+                        Padding="9,8"
+                        IsEnabled="{Binding CanPausePlayback}"
+                        Command="{Binding TogglePausePlaybackCommand}"
+                        ToolTip.Tip="暂停 / 继续回放（回放中鼠标被接管时请用全局热键 F11）">
+                    <TextBlock Text="{Binding PlaybackPauseButtonText}" FontSize="12"/>
+                </Button>
+            </Grid>
+
+            <!-- 循环次数：与主窗口"循环与回放速度"卡片是同一个 LoopCount（双向绑定），
+                 在哪里改都一样。回放进行中禁改，否则和已下发给播放引擎的轮数对不上。 -->
+            <Grid ColumnDefinitions="Auto,*">
+                <TextBlock Text="循环"
+                           FontSize="12"
+                           Margin="0,0,7,0"
+                           VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="1"
+                               Value="{Binding LoopCount}"
+                               Minimum="0"
+                               Maximum="999999"
+                               Increment="1"
+                               FormatString="0"
+                               FontSize="12"
+                               Padding="6,0"
+                               VerticalAlignment="Center"
+                               IsEnabled="{Binding !IsPlaying}"
+                               ToolTip.Tip="宏回放的循环次数，0 表示无限循环"/>
+            </Grid>
+
+            <!-- 连点 + 急停 -->
+            <Grid ColumnDefinitions="*,Auto">
+                <Button Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Padding="0,8"
+                        Margin="0,0,4,0"
+                        Command="{Binding ToggleAutoClickerCommand}">
+                    <TextBlock Text="{Binding AutoClickerButtonText}" FontSize="12" FontWeight="SemiBold"/>
+                </Button>
+
+                <Button Grid.Column="1"
+                        Padding="10,8"
+                        Background="#D32F2F"
+                        Foreground="White"
+                        Command="{Binding EmergencyStopCommand}"
+                        ToolTip.Tip="紧急停止（F8）">
+                    <TextBlock Text="急停" FontSize="12" FontWeight="Bold"/>
+                </Button>
+            </Grid>
+
+            <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}"/>
+
+            <!-- 底部状态同样提到 11px + 默认前景色，不再用中灰 -->
+            <TextBlock Text="{Binding LoopStatusText}"
+                       FontSize="11"
+                       Opacity="0.82"
+                       TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,29 @@
+# ---- 构建产物（本地发布在用，不进仓库）----
+bin/
+obj/
+publish/
+artifacts/
+.vs/
+
+# ---- 本地用户文件 ----
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# ---- 本地日志与临时文件 ----
+*.log
+*.tmp
+*.bak
+crash.log
+config.json
+recordings/
+
+# ---- 内部开发资料（不公开）----
+.workbuddy/
+MuAuto 开发 Planning.md
+
+# ---- 操作系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store

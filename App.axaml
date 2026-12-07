@@ -1,0 +1,39 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="MuAuto.App"
+             xmlns:local="using:MuAuto"
+             x:CompileBindings="True"
+             RequestedThemeVariant="Default">
+    <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+
+    <Application.Resources>
+        <!--
+            字体回退链：
+            1. Inter 打头：西文字体，避开 Windows 的 FontLink（防止 DirectWrite 将其回退到单色 Segoe UI Symbol）；
+            2. Segoe UI Emoji 紧随其后：精准捕获所有 Emoji 并使用彩色 (COLR) 字形渲染；
+            3. Segoe UI 与 Microsoft YaHei UI：负责 Windows 系统的西文扩展与中文汉字显示。
+        -->
+        <FontFamily x:Key="MuAutoUiFontFamily">Inter, Segoe UI Emoji, Segoe UI, Microsoft YaHei UI</FontFamily>
+
+        <!-- 等宽代码与脚本字体链，带上 Segoe UI Emoji 保证脚本中的 Emoji 彩色正常显示 -->
+        <FontFamily x:Key="MuAutoMonoFontFamily">Cascadia Mono, Consolas, Segoe UI Emoji, Microsoft YaHei UI</FontFamily>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <!-- 所有窗口及文本呈现控件统一走 Windows 系统字体回退链 -->
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="{DynamicResource MuAutoUiFontFamily}" />
+        </Style>
+        <Style Selector="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource MuAutoUiFontFamily}" />
+        </Style>
+        <Style Selector="SelectableTextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource MuAutoUiFontFamily}" />
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="FontFamily" Value="{DynamicResource MuAutoUiFontFamily}" />
+        </Style>
+    </Application.Styles>
+</Application>

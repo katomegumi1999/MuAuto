@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MuAuto</RootNamespace>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
+
+    <!-- 关于页显示的版本号就读这里（Assembly.GetName().Version），AOT 下也拿得到 -->
+    <Version>1.0.0</Version>
+    <Product>MuAuto</Product>
+    <Company>沐洵羽</Company>
+
+    <!-- Native AOT 发布配置 -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Folder Include="Models\" />
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <!--
+    .NET 11 SDK 的 publish 流程里，Avalonia 自带的 AddAvaloniaResources
+    （挂在 BeforeTargets="ResolveReferences" 上）触发得太晚：等到它把
+    obj/.../Avalonia/resources 作为 EmbeddedResource（LogicalName=!AvaloniaResources）
+    加入时，MSBuild 已经过了 AssignTargetPaths 阶段，这个资源不会再进入
+    Csc 的 /resource 参数，编译器产出的程序集里就没有 !AvaloniaResources。
+
+    后果是连锁的：CompileAvaloniaXamlTask 读不到 XAML 资源，判定"无 XAML 需要编译"
+    并静默跳过（ReportImportance 为 low，默认日志完全看不到），ILC 最终编译出一个
+    不含任何预编译 XAML 的 exe，运行到 AvaloniaXamlLoader.Load 就抛
+    "No precompiled XAML found for MuAuto.Views.MainWindow"。
+
+    把注入动作提前到 AssignTargetPaths 之前即可修复。dotnet build 路径不受影响。
+  -->
+  <Target Name="_ForceAvaloniaResourcesBeforeCompile" BeforeTargets="AssignTargetPaths" DependsOnTargets="AddAvaloniaResources" />
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+</Project>

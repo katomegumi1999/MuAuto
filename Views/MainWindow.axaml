@@ -1,0 +1,1698 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MuAuto.ViewModels"
+        xmlns:controls="using:MuAuto.Controls"
+        xmlns:models="using:MuAuto.Models"
+        xmlns:sys="using:System"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        x:Class="MuAuto.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        FontSize="13"
+        Icon="/Assets/logo.ico"
+        Title="MuAuto - 智能鼠标录制、回放与高速连点引擎"
+        Width="1180" Height="720"
+        CanResize="True"
+        WindowStartupLocation="CenterScreen">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Window.Resources>
+        <!-- 日志行模板：两个 Tab 的日志区共用。正文用主题默认前景色，
+             只有级别徽标上硬编码色 —— 深色主题下深色文字会看不见。 -->
+        <DataTemplate x:Key="LogEntryTemplate" x:DataType="models:RuntimeLogEntry">
+            <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1">
+                <TextBlock Text="{Binding TimeText}"
+                           FontSize="12"
+                           Opacity="0.65"
+                           VerticalAlignment="Top"/>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding LevelBadge}"
+                           FontSize="11"
+                           FontWeight="Bold"
+                           Foreground="{Binding BadgeBrush}"
+                           Margin="6,0,6,0"
+                           VerticalAlignment="Top"/>
+                <SelectableTextBlock Grid.Column="2"
+                                     Text="{Binding Message}"
+                                     FontSize="12"
+                                     FontFamily="{DynamicResource MuAutoUiFontFamily}"
+                                     TextWrapping="Wrap"/>
+            </Grid>
+        </DataTemplate>
+
+        <!-- 定时任务页的枚举显示（PowerShell / 每天 / 周一 …） -->
+        <controls:TaskEnumTextConverter x:Key="TaskEnumText"/>
+    </Window.Resources>
+
+    <Window.Styles>
+        <!-- 日期输入框解析失败时描红（只提示，不改任务本身的日期） -->
+        <Style Selector="TextBox.invalid">
+            <Setter Property="BorderBrush" Value="#E81123"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="14,12,14,10">
+
+        <!-- 顶部状态总览卡片 -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource SystemChromeLowColor}"
+                CornerRadius="8"
+                Padding="16,10"
+                Margin="0,0,0,8"
+                BorderBrush="{DynamicResource SystemAccentColor}"
+                BorderThickness="1">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                <!-- 左侧: 品牌 Logo 与标题 -->
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="/Assets/logo-64.png" Width="28" Height="28" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="MuAuto" FontWeight="Bold" FontSize="17" />
+                        <TextBlock Text="智能自动化回放与极速连点引擎" FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- 中间: 运行状态（消息正文移到顶栏下方的消息带，这里只留状态词） -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="系统状态:" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="14"/>
+                    <Border Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="8,3">
+                        <TextBlock Text="{Binding StateText}"
+                                   FontWeight="Bold"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource SystemAccentColor}"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- 悬浮面板开关：与设置页复选框、托盘菜单是同一个 ShowFloatingPanel。
+                     用 ToggleButton 而不是 Button，这样在悬浮面板上点 ✕ 关掉时，
+                     这里会跟着取消勾选（HidePanel 会把 ShowFloatingPanel 置 false）。 -->
+                <ToggleButton Grid.Column="2"
+                              IsChecked="{Binding ShowFloatingPanel}"
+                              Padding="9,4"
+                              Margin="0,0,10,0"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="显示 / 隐藏常驻悬浮控制台（录制 · 回放 · 暂停 · 循环次数）">
+                    <TextBlock Text="悬浮面板" FontSize="13" VerticalAlignment="Center"/>
+                </ToggleButton>
+
+                <!-- 右侧动作与文件信息 -->
+                <Border Grid.Column="3"
+                        Background="{DynamicResource SystemChromeMediumColor}"
+                        CornerRadius="4"
+                        Padding="8,4"
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ActionCount, StringFormat='已录动作: {0}'}"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               VerticalAlignment="Center"/>
+                </Border>
+
+                <Border Grid.Column="4"
+                        Background="{DynamicResource SystemChromeMediumColor}"
+                        CornerRadius="4"
+                        Padding="8,4"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ActionFileName, StringFormat='宏文件: {0}'}"
+                               FontSize="13"
+                               Foreground="{DynamicResource SystemBaseMediumColor}"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 消息输出带（紧跟顶栏）：最近一条运行消息 + 时间戳，可选中复制 -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource SystemChromeLowColor}"
+                CornerRadius="6"
+                Padding="10,5"
+                Margin="0,0,0,6"
+                BorderBrush="{DynamicResource SystemChromeMediumColor}"
+                BorderThickness="1">
+            <Grid ColumnDefinitions="Auto,Auto,*">
+                <TextBlock Text="💬" FontSize="13" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding MessageTimeText}"
+                           FontSize="12"
+                           Opacity="0.7"
+                           Margin="7,0,8,0"
+                           VerticalAlignment="Center"/>
+                <SelectableTextBlock Grid.Column="2"
+                                     Text="{Binding LoopStatusText}"
+                                     FontSize="13"
+                                     FontWeight="SemiBold"
+                                     TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- 主体 TabControl 内容区 -->
+        <TabControl Grid.Row="2" Margin="0,2,0,0" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
+
+            <!-- Tab 1: 宏录制与自动回放 -->
+            <TabItem Header="🖱 宏录制与自动回放">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <StackPanel Spacing="10">
+
+                        <!-- 第一行: 核心宏控制 与 循环与回放速度 (左右对齐高度) -->
+                        <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+
+                            <!-- 核心控制按钮与文件卡片 (左侧) -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="🎮 核心宏控制" FontWeight="Bold" FontSize="15"/>
+
+                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="8">
+                                        <Button Grid.Row="0" Grid.Column="0"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,10"
+                                                Command="{Binding ToggleRecordCommand}"
+                                                IsEnabled="{Binding !IsPlaying}">
+                                            <TextBlock Text="{Binding RecordButtonText}" FontWeight="Bold" />
+                                        </Button>
+
+                                        <Button Grid.Row="0" Grid.Column="1"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,10"
+                                                Command="{Binding TogglePlayCommand}"
+                                                IsEnabled="{Binding !IsRecording}">
+                                            <TextBlock Text="{Binding PlayButtonText}" FontWeight="Bold" />
+                                        </Button>
+
+                                        <!-- 暂停 / 继续：只在回放中可用。回放时光标被宏接管，
+                                             点不到这里时用全局热键（设置页可自定义，默认 F11）。 -->
+                                        <Button Grid.Row="1" Grid.Column="0"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,10"
+                                                Command="{Binding TogglePausePlaybackCommand}"
+                                                IsEnabled="{Binding CanPausePlayback}"
+                                                ToolTip.Tip="暂停 / 继续回放 —— 回放中光标被接管点不到这里时，用全局热键（默认 F11）">
+                                            <TextBlock Text="{Binding PlaybackPauseButtonText}" FontWeight="Bold" />
+                                        </Button>
+
+                                        <Button Grid.Row="1" Grid.Column="1"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,10"
+                                                Background="#D32F2F"
+                                                Foreground="White"
+                                                Command="{Binding EmergencyStopCommand}">
+                                            <TextBlock Text="🛑 紧停" FontWeight="Bold" />
+                                        </Button>
+                                    </Grid>
+
+                                    <!-- 倒计时条：本身就是取消按钮。
+                                         延时启动后用户第一眼看的就是这里，点它比去找停止按钮直接。 -->
+                                    <Button IsVisible="{Binding IsCountingDown}"
+                                            Command="{Binding CancelCountdownCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Background="{DynamicResource SystemAccentColor}"
+                                            Foreground="White"
+                                            CornerRadius="6"
+                                            Padding="10,8"
+                                            ToolTip.Tip="点击立即取消倒计时">
+                                        <TextBlock Text="{Binding CountdownText}"
+                                                   FontWeight="Bold" FontSize="14"/>
+                                    </Button>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" />
+
+                                    <!-- 延时启动：0 = 立即开始，时长无上限，右侧实时换算成时/分/天 -->
+                                    <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+                                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                                   Text="延时录制 (秒):" VerticalAlignment="Center"
+                                                   Margin="0,0,8,0"/>
+                                        <NumericUpDown Grid.Row="0" Grid.Column="1"
+                                                       Value="{Binding RecordDelaySeconds}"
+                                                       Minimum="0" Maximum="2147483647" Increment="1"
+                                                       FormatString="0" FontSize="13"
+                                                       Width="120"
+                                                       HorizontalAlignment="Left"
+                                                       ToolTip.Tip="点录制后等多少秒才真正开始。留时间把鼠标移到起始位置，0 = 立即开始，无上限"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="2"
+                                                   Text="{Binding RecordDelaySummary}"
+                                                   FontSize="12" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource SystemAccentColor}"/>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0"
+                                                   Text="延时回放 (秒):" VerticalAlignment="Center"
+                                                   Margin="0,0,8,0"/>
+                                        <NumericUpDown Grid.Row="1" Grid.Column="1"
+                                                       Value="{Binding PlayDelaySeconds}"
+                                                       Minimum="0" Maximum="2147483647" Increment="1"
+                                                       FormatString="0" FontSize="13"
+                                                       Width="120"
+                                                       HorizontalAlignment="Left"
+                                                       ToolTip.Tip="点回放后等多少秒才开始。留时间切到目标窗口，0 = 立即开始，无上限"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="2"
+                                                   Text="{Binding PlayDelaySummary}"
+                                                   FontSize="12" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource SystemAccentColor}"/>
+
+                                        <TextBlock Grid.Row="2" Grid.ColumnSpan="3"
+                                                   Text="秒数可填任意值，右侧会自动换算成时 / 分 / 天；倒计时中再次按热键或点按钮即可取消"
+                                                   FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" />
+
+                                    <!-- 历史录制快速选择与管理 -->
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="📜 历史录制:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <ComboBox Grid.Column="1"
+                                                  HorizontalAlignment="Stretch"
+                                                  ItemsSource="{Binding RecentRecordings}"
+                                                  SelectedItem="{Binding SelectedRecording}"
+                                                  PlaceholderText="选择历史录制一键载入..."/>
+                                        <Button Grid.Column="2"
+                                                Margin="6,0,0,0"
+                                                Content="📂"
+                                                ToolTip.Tip="打开录制存储目录 (recordings/)"
+                                                Command="{Binding OpenRecordingsFolderCommand}"/>
+                                    </Grid>
+
+                                    <!-- 文件管理操作 -->
+                                    <Grid ColumnDefinitions="*,*,*">
+                                        <Button Grid.Column="0"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Content="📁 浏览动作"
+                                                Click="OnLoadActionsClicked" />
+                                        <Button Grid.Column="1"
+                                                Margin="4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Content="💾 保存动作"
+                                                IsEnabled="{Binding ActionCount}"
+                                                Click="OnSaveActionsClicked" />
+                                        <Button Grid.Column="2"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Content="⚙ 保存设置"
+                                                Click="OnSaveConfigClicked" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 循环与速度设置卡片 (右侧，与左侧对齐高度) -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🔁 循环与回放速度" FontWeight="Bold" FontSize="15" />
+
+                                    <!-- 速度倍率滑块与控制 -->
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="整体回放速度倍率:" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding SpeedRateText}"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource SystemAccentColor}"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Slider Grid.Column="0"
+                                                    Minimum="0.1" Maximum="5.0"
+                                                    Value="{Binding SpeedRate}"
+                                                    TickFrequency="0.1"
+                                                    IsSnapToTickEnabled="True"
+                                                    VerticalAlignment="Center"
+                                                    Margin="0,0,10,0" />
+                                            <NumericUpDown Grid.Column="1"
+                                                           Width="95"
+                                                           Value="{Binding SpeedRate}"
+                                                           Minimum="0.1" Maximum="10.0"
+                                                           Increment="0.1"
+                                                           FormatString="0.0'x'"
+                                                           VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,*,*,*,*">
+                                            <Button Grid.Column="0" Margin="0,0,2,0" Padding="0,4"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Content="0.5x" FontSize="12"
+                                                    Command="{Binding SetSpeedRateCommand}" CommandParameter="0.5" />
+                                            <Button Grid.Column="1" Margin="2,0" Padding="0,4"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Content="1.0x (原速)" FontSize="12"
+                                                    Command="{Binding SetSpeedRateCommand}" CommandParameter="1.0" />
+                                            <Button Grid.Column="2" Margin="2,0" Padding="0,4"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Content="1.5x" FontSize="12"
+                                                    Command="{Binding SetSpeedRateCommand}" CommandParameter="1.5" />
+                                            <Button Grid.Column="3" Margin="2,0" Padding="0,4"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Content="2.0x" FontSize="12"
+                                                    Command="{Binding SetSpeedRateCommand}" CommandParameter="2.0" />
+                                            <Button Grid.Column="4" Margin="2,0,0,0" Padding="0,4"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Content="3.0x" FontSize="12"
+                                                    Command="{Binding SetSpeedRateCommand}" CommandParameter="3.0" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2" />
+
+                                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="循环次数 (0为无限):" VerticalAlignment="Center" />
+                                        <NumericUpDown Grid.Row="0" Grid.Column="1"
+                                                       Value="{Binding LoopCount}"
+                                                       Minimum="0" Maximum="999999" Increment="1"
+                                                       FormatString="0" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" Text="循环间隔 (ms):" VerticalAlignment="Center" />
+                                        <NumericUpDown Grid.Row="1" Grid.Column="1" Margin="0,8,0,0"
+                                                       Value="{Binding LoopIntervalMs}"
+                                                       Minimum="0" Maximum="600000" Increment="100"
+                                                       FormatString="0" />
+                                    </Grid>
+
+                                    <CheckBox Content="启用随机循环间隔" IsChecked="{Binding RandomInterval}" />
+
+                                    <Grid ColumnDefinitions="140,*,16,*" IsVisible="{Binding RandomInterval}">
+                                        <TextBlock Text="间隔范围 (Min ~ Max):" VerticalAlignment="Center" />
+                                        <NumericUpDown Grid.Column="1"
+                                                       Value="{Binding RandomIntervalMinMs}"
+                                                       Minimum="0" Maximum="600000" Increment="50" FormatString="0" />
+                                        <TextBlock Grid.Column="2" Text="~" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <NumericUpDown Grid.Column="3"
+                                                       Value="{Binding RandomIntervalMaxMs}"
+                                                       Minimum="0" Maximum="600000" Increment="50" FormatString="0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                        </controls:ResponsiveTwoColumnPanel>
+
+                        <!-- 第二行: 其他内容 (鼠标移动轨迹 与 运行日志及界面行为) -->
+                        <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+
+                            <!-- 左栏: 鼠标移动轨迹与防检测 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🎯 鼠标移动轨迹与防检测" FontWeight="Bold" FontSize="15" />
+
+                                    <CheckBox Content="启用鼠标移动轨迹 (关闭则瞬间直达目标)" IsChecked="{Binding HumanMouseEnabled}" />
+
+                                    <CheckBox Content="显示屏幕轨迹可视化 (在屏幕上绘制曲线图形与实时坐标)"
+                                              IsChecked="{Binding ShowTrajectoryOverlay}" />
+
+                                    <StackPanel Spacing="8" IsVisible="{Binding HumanMouseEnabled}">
+                                        <Grid ColumnDefinitions="140,*">
+                                            <TextBlock Text="轨迹生成算法:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                                                      ItemsSource="{Binding AvailableTrajectoryTypes}"
+                                                      SelectedItem="{Binding TrajectoryType}" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="140,*">
+                                            <TextBlock Text="轨迹随机度 (0~1):" VerticalAlignment="Center" />
+                                            <NumericUpDown Grid.Column="1"
+                                                           Value="{Binding Randomness}"
+                                                           Minimum="0" Maximum="1.0" Increment="0.05"
+                                                           FormatString="0.00" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="140,*">
+                                            <TextBlock Text="控制点最大偏移 (px):" VerticalAlignment="Center" />
+                                            <NumericUpDown Grid.Column="1"
+                                                           Value="{Binding ControlPointOffset}"
+                                                           Minimum="10" Maximum="300" Increment="10"
+                                                           FormatString="0" />
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="140,*">
+                                            <TextBlock Text="速度微随机度 (0~1):" VerticalAlignment="Center" />
+                                            <NumericUpDown Grid.Column="1"
+                                                           Value="{Binding SpeedRandomness}"
+                                                           Minimum="0" Maximum="1.0" Increment="0.05"
+                                                           FormatString="0.00" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <CheckBox Content="启用最终落点随机抖动 (点击前防固定像素)" IsChecked="{Binding EndpointJitter}" />
+
+                                    <Grid ColumnDefinitions="140,*" IsVisible="{Binding EndpointJitter}">
+                                        <TextBlock Text="落点抖动半径 (px):" VerticalAlignment="Center" />
+                                        <NumericUpDown Grid.Column="1"
+                                                       Value="{Binding EndpointJitterRadius}"
+                                                       Minimum="0" Maximum="20" Increment="1"
+                                                       FormatString="0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 右栏: 运行日志 + 动作随机延迟与界面行为 -->
+                            <StackPanel Spacing="10">
+
+                                <!-- 运行日志：占右栏整宽，固定高度 -->
+                                <Border Height="220"
+                                        Background="{DynamicResource SystemChromeLowColor}"
+                                        CornerRadius="8" Padding="12">
+                                    <Grid RowDefinitions="Auto,*">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                                            <TextBlock Text="📜 运行日志"
+                                                       FontWeight="Bold" FontSize="14"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding RuntimeLogCount, StringFormat='{}{0} 条'}"
+                                                           FontSize="12" Opacity="0.65"
+                                                           VerticalAlignment="Center"/>
+                                                <Button Content="清空" FontSize="12" Padding="10,2"
+                                                        Command="{Binding ClearRuntimeLogCommand}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- 滚动到底由 MainWindow.axaml.cs 按批触发 -->
+                                        <ScrollViewer Grid.Row="1" x:Name="RuntimeLogScroll"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding RuntimeLog}"
+                                                          ItemTemplate="{StaticResource LogEntryTemplate}"/>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 动作随机延迟与界面行为 -->
+                                <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="⏱ 随机延迟与界面控制" FontWeight="Bold" FontSize="15" />
+
+                                        <CheckBox Content="启用动作随机延迟" IsChecked="{Binding RandomDelayEnabled}" />
+
+                                        <Grid ColumnDefinitions="140,*,16,*" IsVisible="{Binding RandomDelayEnabled}">
+                                            <TextBlock Text="延迟波动 (Min ~ Max ms):" VerticalAlignment="Center" />
+                                            <NumericUpDown Grid.Column="1"
+                                                           Value="{Binding RandomDelayMinMs}"
+                                                           Minimum="0" Maximum="5000" Increment="10" FormatString="0" />
+                                            <TextBlock Grid.Column="2" Text="~" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <NumericUpDown Grid.Column="3"
+                                                           Value="{Binding RandomDelayMaxMs}"
+                                                           Minimum="0" Maximum="5000" Increment="10" FormatString="0" />
+                                        </Grid>
+
+                                        <CheckBox Content="录制动作时自动最小化窗口" IsChecked="{Binding HideWindowWhenRecording}" />
+                                        <CheckBox Content="播放循环时自动最小化窗口" IsChecked="{Binding HideWindowWhenPlaying}" />
+                                        <CheckBox Content="录制/播放结束或中断时自动恢复窗口" IsChecked="{Binding ShowWindowWhenFinished}" />
+                                        <CheckBox Content="录制结束自动保存到 recordings/ 目录" IsChecked="{Binding AutoSaveRecordings}" />
+                                    </StackPanel>
+                                </Border>
+
+                            </StackPanel>
+                        </controls:ResponsiveTwoColumnPanel>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 2: ⚡ 极速鼠标连点器 -->
+            <TabItem Header="⚡ 极速鼠标连点器">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+                        <!-- 左栏: 连点核心控制（置顶）+ 目标坐标 -->
+                        <StackPanel Spacing="10">
+
+                            <!-- 连点核心控制卡片 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="🎮 连点控制与运行状态" FontWeight="Bold" FontSize="15"/>
+
+                                    <Grid ColumnDefinitions="*,*">
+                                        <Button Grid.Column="0"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,12"
+                                                Command="{Binding ToggleAutoClickerCommand}">
+                                            <TextBlock Text="{Binding AutoClickerButtonText}" FontWeight="Bold" FontSize="14"/>
+                                        </Button>
+
+                                        <Button Grid.Column="1"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,12"
+                                                Background="#D32F2F"
+                                                Foreground="White"
+                                                Command="{Binding EmergencyStopCommand}">
+                                            <TextBlock Text="🛑 紧停" FontWeight="Bold" FontSize="14"/>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" />
+
+                                    <!-- 运行统计 -->
+                                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="已连击次数:" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="1"
+                                                   Text="{Binding AutoClickerTotalClicksCount, StringFormat='{}{0} 次'}"
+                                                   FontWeight="Bold" FontSize="16"
+                                                   Foreground="{DynamicResource SystemAccentColor}"
+                                                   VerticalAlignment="Center"/>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" Text="连击运行状态:" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,8,0,0"
+                                                   Text="{Binding AutoClickerCycleStatusText}"
+                                                   FontSize="13"
+                                                   Foreground="{DynamicResource SystemBaseMediumColor}"
+                                                   VerticalAlignment="Center"/>
+                                    </Grid>
+
+                                    <Button Content="⚙ 保存当前连点器设置" Click="OnSaveConfigClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 目标坐标与按键设置卡片 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="🎯 目标坐标与按键配置" FontWeight="Bold" FontSize="15"/>
+
+                                    <!-- 坐标模式切换 -->
+                                    <StackPanel Orientation="Horizontal" Spacing="18">
+                                        <RadioButton Content="固定屏幕坐标 (X, Y)" IsChecked="{Binding AutoClickerUseFixedPoint}" GroupName="ClickerTargetMode"/>
+                                        <RadioButton Content="跟随当前鼠标位置" IsChecked="{Binding !AutoClickerUseFixedPoint}" GroupName="ClickerTargetMode"/>
+                                    </StackPanel>
+
+                                    <!-- 固定坐标拾取与输入 -->
+                                    <StackPanel Spacing="8" IsVisible="{Binding AutoClickerUseFixedPoint}">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,*">
+                                            <TextBlock Text="X 坐标:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerTargetX}" Minimum="0" Maximum="99999" Increment="10" FormatString="0"/>
+                                            <TextBlock Grid.Column="2" Text="Y 坐标:" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                                            <NumericUpDown Grid.Column="3" Value="{Binding AutoClickerTargetY}" Minimum="0" Maximum="99999" Increment="10" FormatString="0"/>
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,*">
+                                            <Button Grid.Column="0"
+                                                    Margin="0,0,4,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Center"
+                                                    Padding="0,8"
+                                                    Command="{Binding StartPickCoordinateCommand}">
+                                                <TextBlock Text="{Binding PickCoordinateButtonText}" FontWeight="SemiBold" FontSize="13"/>
+                                            </Button>
+
+                                            <Button Grid.Column="1"
+                                                    Margin="4,0,0,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Center"
+                                                    Padding="0,8"
+                                                    Content="📌 设为当前位置"
+                                                    Command="{Binding PickCurrentPositionCommand}"/>
+                                        </Grid>
+
+                                        <TextBlock Text="拾取时主窗口会自动隐藏，点击任意位置完成捕获，按 ESC 取消。"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                        <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                        <!-- 点击落点随机噪音 (复用宏回放的端点抖动算法) -->
+                                        <CheckBox Content="启用点击落点随机噪音 (每次点击落点轻微漂移，防固定像素检测)"
+                                                  IsChecked="{Binding AutoClickerRandomJitter}"/>
+
+                                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding AutoClickerRandomJitter}">
+                                            <TextBlock Text="噪音半径 (± px):" VerticalAlignment="Center"/>
+                                            <NumericUpDown Grid.Column="1"
+                                                           Value="{Binding AutoClickerJitterRadius}"
+                                                           Minimum="0" Maximum="50" Increment="1"
+                                                           FormatString="0"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" />
+
+                                    <!-- 按键选择与双击 -->
+                                    <Grid ColumnDefinitions="120,*">
+                                        <TextBlock Text="触发鼠标按键:" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1"
+                                                  HorizontalAlignment="Stretch"
+                                                  ItemsSource="{Binding AvailableMouseButtons}"
+                                                  SelectedItem="{Binding AutoClickerButton}"/>
+                                    </Grid>
+
+                                    <CheckBox Content="启用双击模式 (每次触发连续双击)" IsChecked="{Binding AutoClickerIsDoubleClick}"/>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+
+                        <!-- 右栏: 连点运行日志 + 连击速率、每次点击间隔与循环间隔 -->
+                        <StackPanel Spacing="10">
+
+                            <!-- 连点运行日志：占右栏整宽（与左栏等宽），固定高度；其它设置排在它下方 -->
+                            <Border Height="220"
+                                    Background="{DynamicResource SystemChromeLowColor}"
+                                    CornerRadius="8" Padding="12">
+                                <Grid RowDefinitions="Auto,*">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                                        <TextBlock Text="📜 连点运行日志"
+                                                   FontWeight="Bold" FontSize="14"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AutoClickerLogCount, StringFormat='{}{0} 条'}"
+                                                       FontSize="12" Opacity="0.65"
+                                                       VerticalAlignment="Center"/>
+                                            <Button Content="清空" FontSize="12" Padding="10,2"
+                                                    Command="{Binding ClearAutoClickerLogCommand}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- 滚动到底由 MainWindow.axaml.cs 按批触发 -->
+                                    <ScrollViewer Grid.Row="1" x:Name="AutoClickerLogScroll"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{Binding AutoClickerLog}"
+                                                      ItemTemplate="{StaticResource LogEntryTemplate}"/>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+
+                            <!-- 单次循环连击设置 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🔁 单次循环连击设置" FontWeight="Bold" FontSize="15"/>
+                                    <TextBlock Text="设定每次循环内连续点击的次数（支持固定或随机次数）" FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <Grid ColumnDefinitions="160,*" IsVisible="{Binding !AutoClickerRandomClicksPerCycle}">
+                                        <TextBlock Text="每次循环点击次数:" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerClicksPerCycle}" Minimum="1" Maximum="999999" Increment="1" FormatString="0"/>
+                                    </Grid>
+
+                                    <CheckBox Content="启用随机点击次数" IsChecked="{Binding AutoClickerRandomClicksPerCycle}"/>
+
+                                    <Grid ColumnDefinitions="160,*,16,*" IsVisible="{Binding AutoClickerRandomClicksPerCycle}">
+                                        <TextBlock Text="随机次数 (Min ~ Max):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerMinClicksPerCycle}" Minimum="1" Maximum="999999" Increment="1" FormatString="0"/>
+                                        <TextBlock Grid.Column="2" Text="~" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="3" Value="{Binding AutoClickerMaxClicksPerCycle}" Minimum="1" Maximum="999999" Increment="1" FormatString="0"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 每次点击的间隔 (Click Interval) -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="⏱ 每次点击的间隔 (Click Interval)" FontWeight="Bold" FontSize="15"/>
+                                    <TextBlock Text="控制一轮连击中各次点击之间的等待间隔（例如 20ms ≈ 50次/秒）" FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <Grid ColumnDefinitions="160,*" IsVisible="{Binding !AutoClickerRandomClickInterval}">
+                                        <TextBlock Text="固定点击间隔 (ms):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerClickIntervalMs}" Minimum="1" Maximum="60000" Increment="5" FormatString="0"/>
+                                    </Grid>
+
+                                    <CheckBox Content="启用随机点击间隔 (防检测拟人化微波动)" IsChecked="{Binding AutoClickerRandomClickInterval}"/>
+
+                                    <Grid ColumnDefinitions="160,*,16,*" IsVisible="{Binding AutoClickerRandomClickInterval}">
+                                        <TextBlock Text="随机间隔 (Min ~ Max ms):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerClickIntervalMinMs}" Minimum="1" Maximum="60000" Increment="5" FormatString="0"/>
+                                        <TextBlock Grid.Column="2" Text="~" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="3" Value="{Binding AutoClickerClickIntervalMaxMs}" Minimum="1" Maximum="60000" Increment="5" FormatString="0"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 循环间隔与总轮数 (Cycle Interval & Loops) -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🔄 循环间隔与总循环轮数" FontWeight="Bold" FontSize="15"/>
+
+                                    <Border Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="10,6">
+                                        <TextBlock Text="💡 提示: 循环间隔设为 0 ms 即代表无缝极速持续连击！"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource SystemAccentColor}"
+                                                   FontSize="13"/>
+                                    </Border>
+
+                                    <Grid ColumnDefinitions="160,*" IsVisible="{Binding !AutoClickerRandomCycleInterval}">
+                                        <TextBlock Text="循环间隔 (ms):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerCycleIntervalMs}" Minimum="0" Maximum="600000" Increment="50" FormatString="0"/>
+                                    </Grid>
+
+                                    <CheckBox Content="启用随机循环间隔" IsChecked="{Binding AutoClickerRandomCycleInterval}"/>
+
+                                    <Grid ColumnDefinitions="160,*,16,*" IsVisible="{Binding AutoClickerRandomCycleInterval}">
+                                        <TextBlock Text="间隔范围 (Min ~ Max ms):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerCycleIntervalMinMs}" Minimum="0" Maximum="600000" Increment="50" FormatString="0"/>
+                                        <TextBlock Grid.Column="2" Text="~" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="3" Value="{Binding AutoClickerCycleIntervalMaxMs}" Minimum="0" Maximum="600000" Increment="50" FormatString="0"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                    <Grid ColumnDefinitions="160,*">
+                                        <TextBlock Text="总循环轮数 (0为无限):" VerticalAlignment="Center"/>
+                                        <NumericUpDown Grid.Column="1" Value="{Binding AutoClickerTotalCycles}" Minimum="0" Maximum="999999" Increment="1" FormatString="0"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+                    </controls:ResponsiveTwoColumnPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 3: ⚙ 系统设置 (Windows 内核热键与持久化存储) -->
+            <TabItem Header="⚙ 系统设置">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+                        <!-- 左栏: Windows 内核快捷键自定义设置 -->
+                        <StackPanel Spacing="10">
+
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="⌨ 全局快捷键设置 (Windows 内核驱动)" FontWeight="Bold" FontSize="15"/>
+                                    <TextBlock Text="采用 Windows 原生内核 API (RegisterHotKey) 注册，具备操作系统最高优先级，不受低级钩子超时影响，在全屏游戏及高负载下稳定响应。"
+                                               FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="自定义方式：点一下右边的框，直接按下想要的组合键即可（Esc 取消 / Backspace 清空）。支持 F1~F24、字母、数字、Insert·Delete·Home·End·PageUp·PageDown，均可叠加 Ctrl / Alt / Shift / Win；字母和数字必须带至少一个修饰键，否则会抢走正常输入。方向键与小键盘暂不支持。"
+                                               FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="注意：Alt+F4 会被 Windows 直接当成关窗指令，来不及被捕获，请避开。"
+                                               FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}" TextWrapping="Wrap"/>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                    <!-- 宏录制热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="开始/停止宏录制:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyRecord}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyRecordStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- 宏回放热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="开始/停止宏回放:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyPlay}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyPlayStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- 紧急停止热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="全局紧急停止:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyEmergency}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyEmergencyStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- 连点器开关热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="连点器启动/停止:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyAutoClicker}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyAutoClickerStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- 坐标拾取热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="快速捕获光标坐标:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyPickCoordinate}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyPickCoordinateStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- 回放暂停/继续热键 -->
+                                    <Grid ColumnDefinitions="140,*,Auto" Margin="0,2">
+                                        <TextBlock Text="回放 暂停 / 继续:" VerticalAlignment="Center"/>
+                                        <controls:HotkeyCaptureBox Grid.Column="1"
+                                            Hotkey="{Binding HotkeyPause}"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"/>
+                                        <Border Grid.Column="2" Background="{DynamicResource SystemChromeMediumColor}" CornerRadius="4" Padding="6,4" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding HotkeyPauseStatus}" FontSize="12" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,4"/>
+
+                                    <Grid ColumnDefinitions="*,*">
+                                        <Button Grid.Column="0"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,8"
+                                                Content="💾 保存并应用热键"
+                                                Command="{Binding ApplyHotkeysCommand}"/>
+
+                                        <Button Grid.Column="1"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Padding="0,8"
+                                                Content="🔄 恢复默认键位 (F6~F11)"
+                                                Command="{Binding ResetHotkeysToDefaultCommand}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+
+                        <!-- 右栏: 存储路径与偏好设置 -->
+                        <StackPanel Spacing="10">
+
+                            <!-- 数据与文件存储 (exe 同目录) -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="📁 数据与文件存储 (exe 同目录)" FontWeight="Bold" FontSize="15"/>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="配置文件路径 (config.json):" FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                        <TextBox Text="{Binding ConfigFilePath}" IsReadOnly="True" FontSize="12"/>
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="历史录制保存目录 (recordings/):" FontSize="12" Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                        <TextBox Text="{Binding RecordingsDirectoryPath}" IsReadOnly="True" FontSize="12"/>
+                                    </StackPanel>
+
+                                    <CheckBox Content="录制结束自动保存到 exe 目录 recordings/" IsChecked="{Binding AutoSaveRecordings}"/>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                    <!-- 自动清理过期录制：只删 recordings/record_*.json，latest_record.json 永远保留 -->
+                                    <CheckBox Content="自动清理过期的录制文件" IsChecked="{Binding AutoCleanRecordings}"/>
+                                    <Grid ColumnDefinitions="Auto,Auto,*" IsEnabled="{Binding AutoCleanRecordings}">
+                                        <TextBlock Text="保留最近" VerticalAlignment="Center" FontSize="13"/>
+                                        <NumericUpDown Grid.Column="1"
+                                                       Width="110" Margin="6,0,6,0"
+                                                       Value="{Binding RecordingRetentionDays}"
+                                                       Minimum="1" Maximum="3650" Increment="1" FormatString="0"
+                                                       FontSize="13"/>
+                                        <TextBlock Grid.Column="2"
+                                                   Text="天（启动时 + 每次录制后清理）"
+                                                   VerticalAlignment="Center" FontSize="12"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    </Grid>
+                                    <TextBlock Text="{Binding RecordingCleanupSummary}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <Button Content="🧹 立即按当前设置清理一次"
+                                            Command="{Binding CleanupRecordingsNowCommand}"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+
+                                    <Grid ColumnDefinitions="*,*">
+                                        <Button Grid.Column="0" Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                Content="📂 打开 exe 目录"
+                                                Command="{Binding OpenExeFolderCommand}"/>
+                                        <Button Grid.Column="1" Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                Content="📂 打开 recordings"
+                                                Command="{Binding OpenRecordingsFolderCommand}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 自动化偏好设置 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🖥 窗口自动化行为" FontWeight="Bold" FontSize="15"/>
+
+                                    <CheckBox Content="录制动作时自动最小化窗口" IsChecked="{Binding HideWindowWhenRecording}" />
+                                    <CheckBox Content="播放循环时自动最小化窗口" IsChecked="{Binding HideWindowWhenPlaying}" />
+                                    <CheckBox Content="录制/播放结束或中断时自动恢复窗口" IsChecked="{Binding ShowWindowWhenFinished}" />
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                    <CheckBox Content="显示常驻悬浮控制面板 (录制 / 回放 / 暂停 / 停止 不必切回主窗口)"
+                                              IsChecked="{Binding ShowFloatingPanel}" />
+                                    <TextBlock Text="悬浮面板常驻置顶，不随主窗口最小化或隐藏而消失；顶栏可拖动调整位置，位置会记住。"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
+
+                                    <Button Content="⚙ 保存所有偏好设置" Click="OnSaveConfigClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 最小进程模式：后台空闲后收起界面，只留自动化能力 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🪶 最小进程模式" FontWeight="Bold" FontSize="15"/>
+
+                                    <TextBlock Text="{Binding MinimalModeStatusText}"
+                                               FontSize="13" TextWrapping="Wrap"/>
+
+                                    <CheckBox Content="后台空闲后自动进入最小进程模式"
+                                              IsChecked="{Binding MinimalModeEnabled}"/>
+
+                                    <Grid ColumnDefinitions="Auto,Auto,*" IsEnabled="{Binding MinimalModeEnabled}">
+                                        <TextBlock Text="空闲" VerticalAlignment="Center" FontSize="13"/>
+                                        <NumericUpDown Grid.Column="1"
+                                                       x:Name="MinimalModeIdleBox"
+                                                       Width="130" Margin="6,0,6,0"
+                                                       Value="{Binding MinimalModeIdleSeconds}"
+                                                       Minimum="30" Maximum="86400" Increment="10" FormatString="0"
+                                                       FontSize="13"/>
+                                        <TextBlock Grid.Column="2" Text="秒后自动进入"
+                                                   VerticalAlignment="Center" FontSize="13"/>
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding MinimalModeIdleSummary}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <TextBlock Text="{Binding MinimalModeHintText}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               LineHeight="18"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <Button Content="{Binding MinimalModeButtonText}"
+                                            Command="{Binding ToggleMinimalModeCommand}"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+                    </controls:ResponsiveTwoColumnPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 5: 📄 脚本库（定时执行 ps / vbs / bat 脚本） -->
+            <TabItem Header="📄 脚本库">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+
+                <!-- 左栏：脚本文件列表（＝磁盘上真实存在的文件） -->
+                <StackPanel Spacing="10">
+                    <Border Background="{DynamicResource SystemChromeLowColor}"
+                            CornerRadius="8" Padding="14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="📄 脚本文件" FontWeight="Bold" FontSize="15"/>
+                            <TextBlock Text="{Binding ScriptFilesSummaryText}"
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                            <CheckBox Content="全选（勾选后可批量删除）"
+                                      IsThreeState="True"
+                                      IsChecked="{Binding AllScriptsChecked, Mode=TwoWay}"/>
+
+                            <ListBox x:Name="ScriptListBox" Height="300"
+                                     ItemsSource="{Binding ScriptFiles}"
+                                     SelectedItem="{Binding SelectedScript}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ScriptEntry">
+                                        <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                                            <CheckBox Grid.Column="0"
+                                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,4,0"
+                                                      ToolTip.Tip="勾选后可批量删除"/>
+                                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           FontSize="13" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding SummaryText}"
+                                                           FontSize="11" Opacity="0.65"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                <Button Grid.Column="0" Content="＋ 新建脚本"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        Command="{Binding AddScriptFileCommand}"/>
+                                <Button Grid.Column="1" x:Name="DeleteCheckedScriptsButton"
+                                        Content="🗑 删除所选" Margin="6,0,0,0" Padding="10,4"
+                                        ToolTip.Tip="删除所有勾选的脚本；仍被任务引用的会跳过"
+                                        Command="{Binding DeleteCheckedScriptsCommand}"/>
+                                <Button Grid.Column="2" Content="🔄" Margin="6,0,0,0" Padding="10,4"
+                                        ToolTip.Tip="重新扫描 scripts/ 目录（手工往里放文件后点这个）"
+                                        Command="{Binding RefreshScriptListCommand}"/>
+                                <Button Grid.Column="3" Content="📂" Margin="6,0,0,0" Padding="10,4"
+                                        ToolTip.Tip="在资源管理器里打开 scripts/ 目录"
+                                        Command="{Binding OpenScriptsFolderCommand}"/>
+                            </Grid>
+
+                            <TextBlock Text="{Binding ScriptSafetyNote}"
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 右栏：脚本日志（固定高度）+ 编辑器 -->
+                <StackPanel Spacing="10">
+                    <Border Height="220"
+                            Background="{DynamicResource SystemChromeLowColor}"
+                            CornerRadius="8" Padding="12">
+                        <Grid RowDefinitions="Auto,*">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                                <TextBlock Text="📜 脚本日志"
+                                           FontWeight="Bold" FontSize="14"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Content="清空" FontSize="12" Padding="10,2"
+                                        Command="{Binding ClearTaskLogCommand}"/>
+                            </Grid>
+                            <ScrollViewer Grid.Row="1" x:Name="ScriptLogScroll"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding TaskLog}"
+                                              ItemTemplate="{StaticResource LogEntryTemplate}"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <Border Background="{DynamicResource SystemChromeLowColor}"
+                            CornerRadius="8" Padding="14"
+                            IsVisible="{Binding HasSelectedScript}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="✏ 脚本编辑" FontWeight="Bold" FontSize="15"/>
+
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
+                                <TextBlock Text="脚本名称:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding SelectedScript.DisplayName, Mode=TwoWay}"
+                                         PlaceholderText="脚本名称（改完点保存会重命名文件）"/>
+                                <TextBlock Grid.Column="2" Text="类型:" VerticalAlignment="Center"
+                                           Margin="14,0,8,0"/>
+                                <ComboBox Grid.Column="3" Width="130"
+                                          ItemsSource="{Binding AvailableScriptTypes}"
+                                          SelectedItem="{Binding ScriptEditorType, Mode=TwoWay}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="models:TaskScriptType">
+                                            <TextBlock Text="{Binding Converter={StaticResource TaskEnumText}}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
+
+                            <TextBlock Text="{Binding ScriptInfoText}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                            <TextBox Text="{Binding ScriptEditorContent, Mode=TwoWay}"
+                                     AcceptsReturn="True"
+                                     TextWrapping="NoWrap"
+                                     Height="260"
+                                     FontFamily="{DynamicResource MuAutoMonoFontFamily}"
+                                     FontSize="13"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                     PlaceholderText="脚本正文"/>
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding ImportScriptPath, Mode=TwoWay}"
+                                         FontSize="13"
+                                         PlaceholderText="从外部 .ps1 / .vbs / .bat / .cmd 复制一份进脚本库（填完整路径）"/>
+                                <Button Grid.Column="1" Content="导入" Margin="6,0,0,0" Padding="14,4"
+                                        Command="{Binding ImportScriptToLibraryCommand}"/>
+                            </Grid>
+
+                            <Button x:Name="ScriptSaveButton"
+                                    Content="💾 保存脚本"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center"
+                                    Command="{Binding SaveScriptFileCommand}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                    </controls:ResponsiveTwoColumnPanel>
+                </ScrollViewer>
+            </TabItem>
+
+        <TabItem Header="⏰ 定时任务">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <controls:ResponsiveTwoColumnPanel ColumnMinWidth="420" ColumnSpacing="12" RowSpacing="10">
+
+                        <!-- 左栏: 任务列表 -->
+                        <StackPanel Spacing="10">
+
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="📋 任务列表" FontWeight="Bold" FontSize="15"/>
+                                    <TextBlock Text="{Binding ScheduledTasksSummaryText}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <CheckBox Content="全选（勾选后可批量删除）"
+                                              IsThreeState="True"
+                                              IsChecked="{Binding AllTasksChecked, Mode=TwoWay}"/>
+
+                                    <ListBox x:Name="TaskListBox"
+                                             ItemsSource="{Binding ScheduledTasks}"
+                                             SelectedItem="{Binding SelectedTask}"
+                                             Height="280"
+                                             Background="Transparent"
+                                             BorderThickness="0">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="models:ScheduledTask">
+                                                <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,3">
+                                                    <CheckBox Grid.Column="0"
+                                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                              VerticalAlignment="Top"
+                                                              Margin="0,0,4,0"
+                                                              ToolTip.Tip="勾选后可批量删除"/>
+                                                    <StackPanel Grid.Column="1" Spacing="2">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <TextBlock Text="{Binding DisplayName}"
+                                                                       FontWeight="SemiBold" FontSize="13"
+                                                                       VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <Border Background="{DynamicResource SystemChromeMediumColor}"
+                                                                    CornerRadius="4" Padding="6,2"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding StateText}" FontSize="11"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding SummaryText}"
+                                                                   FontSize="12" Opacity="0.7"
+                                                                   TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding StateHint}"
+                                                                   FontSize="11" Opacity="0.55"
+                                                                   TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                    <!-- 行内停止按钮：只在这一行真的在跑时出现，
+                                                         免得一堆灰按钮占位置、也免得点错行 -->
+                                                    <Button Grid.Column="2"
+                                                            x:Name="TaskRowStopButton"
+                                                            Content="⏹"
+                                                            FontSize="12"
+                                                            Padding="7,1"
+                                                            Margin="6,0,0,0"
+                                                            VerticalAlignment="Top"
+                                                            IsVisible="{Binding IsRunning}"
+                                                            ToolTip.Tip="中断这个任务的脚本"
+                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StopTaskCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <Grid ColumnDefinitions="*,*">
+                                        <Button Grid.Column="0"
+                                                Content="＋ 新建任务"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Command="{Binding AddScheduledTaskCommand}"/>
+                                        <Button Grid.Column="1" x:Name="DeleteCheckedTasksButton"
+                                                Content="🗑 删除所选"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                ToolTip.Tip="删除所有勾选的任务；脚本文件不会被删"
+                                                Command="{Binding DeleteCheckedTasksCommand}"/>
+                                    </Grid>
+
+                                    <!-- 停止全部：脚本 pause 住 / 死循环时唯一的出口，不用退程序。
+                                         没任务在跑时置灰而不是隐藏 —— 隐藏会让人以为功能不存在。 -->
+                                    <Button x:Name="StopAllTasksButton"
+                                            Content="⏹ 停止全部执行"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            IsEnabled="{Binding IsAnyTaskRunning}"
+                                            ToolTip.Tip="中断所有正在执行的脚本；脚本里写 pause 卡住时点这个"
+                                            Command="{Binding StopRunningTasksCommand}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="⚠ 说明" FontWeight="Bold" FontSize="14"/>
+                                    <TextBlock Text="{Binding TaskSafetyNote}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Text="PowerShell 用 powershell.exe -ExecutionPolicy Bypass 执行；VBScript 用 cscript 执行；批处理用 cmd.exe 执行（.bat 一律不带 BOM、换行用 CRLF；编码跟着脚本自己的 chcp 走 —— 写了 chcp 65001 就按 UTF-8 存，没写就按 GBK 存并按 936 执行）。后台执行没有键盘输入，所以 timeout / choice 一律会失败，延时请用 ping -n 2 127.0.0.1 &gt;nul。单次执行超时会自动杀掉进程。"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+
+                        <!-- 右栏: 任务日志（第一块，固定高度）+ 任务编辑 -->
+                        <StackPanel Spacing="10">
+
+                            <!-- 任务运行日志：占右栏整宽，固定高度；编辑区排在它下方 -->
+                            <Border Height="220"
+                                    Background="{DynamicResource SystemChromeLowColor}"
+                                    CornerRadius="8" Padding="12">
+                                <Grid RowDefinitions="Auto,*">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                                        <TextBlock Text="📜 任务运行日志"
+                                                   FontWeight="Bold" FontSize="14"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding TaskLogCount, StringFormat='{}{0} 条'}"
+                                                       FontSize="12" Opacity="0.65"
+                                                       VerticalAlignment="Center"/>
+                                            <Button Content="清空" FontSize="12" Padding="10,2"
+                                                    Command="{Binding ClearTaskLogCommand}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <ScrollViewer Grid.Row="1" x:Name="TaskLogScroll"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{Binding TaskLog}"
+                                                      ItemTemplate="{StaticResource LogEntryTemplate}"/>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+
+                            <!-- 任务设置 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}"
+                                    CornerRadius="8" Padding="14"
+                                    IsVisible="{Binding HasSelectedTask}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="✏ 任务设置" FontWeight="Bold" FontSize="15"/>
+
+                                    <Grid ColumnDefinitions="86,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="任务名称:"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Grid.Row="0" Grid.Column="1"
+                                                 Text="{Binding SelectedTask.Name}"
+                                                 PlaceholderText="任务名称"/>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="脚本文件:"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
+                                            <!-- 任务只引用脚本，不持有内容：同一个脚本可以被多个任务共用，
+                                                 改一次脚本所有引用它的任务都生效。 -->
+                                            <ComboBox Grid.Column="0" x:Name="TaskScriptComboBox"
+                                                      HorizontalAlignment="Stretch"
+                                                      ItemsSource="{Binding ScriptFiles}"
+                                                      SelectedItem="{Binding SelectedTaskScript, Mode=TwoWay}">
+                                                <!-- 不给模板的话 ComboBox 会直接 ToString()，
+                                                     下拉里显示成 "MuAuto.Models.ScriptEntry"。 -->
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:ScriptEntry">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <TextBlock Text="{Binding DisplayName}"
+                                                                       VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding TypeText}"
+                                                                       VerticalAlignment="Center"
+                                                                       Opacity="0.6" FontSize="11"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                            <Button Grid.Column="1" x:Name="TaskEditScriptButton"
+                                                    Content="编辑"
+                                                    Margin="6,0,0,0" Padding="12,4" FontSize="13"
+                                                    Command="{Binding EditSelectedTaskScriptCommand}"
+                                                    ToolTip.Tip="跳到「📄 脚本库」编辑这个脚本"/>
+                                        </Grid>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="执行周期:"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <ComboBox Grid.Row="2" Grid.Column="1"
+                                                  HorizontalAlignment="Stretch"
+                                                  ItemsSource="{Binding AvailableRepeatModes}"
+                                                  SelectedItem="{Binding SelectedTask.RepeatMode}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="models:TaskRepeatMode">
+                                                    <TextBlock Text="{Binding Converter={StaticResource TaskEnumText}}"/>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="日期 / 时间:"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto">
+                                            <!-- 日期/时间都是掩码输入：格式固定 yyyy-MM-dd 与 HH:mm:ss，
+                                                 只吃数字、自动补零（敲 5 → 05）、自动跳过 "-"/":"，敲不出自由文本。
+                                                 不用 CalendarDatePicker：它显示成美式 03/05/2027，日月谁在前看不出来。 -->
+                                            <!-- 日期也是三段：年(4位) - 月(2位) - 日(2位)。
+                                                 敲数字即覆盖（满位无选区时自动清空重输），离开框补零；
+                                                 不做"点进去就全选"，要整段换自己双击/拖动/Ctrl+A。
+                                                 2 月 31 日这种不存在的日期会描红且不改原日期。 -->
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <controls:NumberSegmentBox x:Name="TaskStartYearBox"
+                                                                           Min="1" Max="9999" Digits="4"
+                                                                           Width="62" FontSize="13"
+                                                                           Text="{Binding SelectedTask.StartYearText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           Classes.invalid="{Binding SelectedTask.IsStartDateTextInvalid}"
+                                                                           ToolTip.Tip="年份（1900-2200），四位"/>
+                                                <TextBlock Text="-" VerticalAlignment="Center" Margin="2,0" FontWeight="Bold"/>
+                                                <controls:NumberSegmentBox x:Name="TaskStartMonthBox"
+                                                                           Min="1" Max="12"
+                                                                           Width="46" FontSize="13"
+                                                                           Text="{Binding SelectedTask.StartMonthText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           Classes.invalid="{Binding SelectedTask.IsStartDateTextInvalid}"
+                                                                           ToolTip.Tip="月份（01-12）"/>
+                                                <TextBlock Text="-" VerticalAlignment="Center" Margin="2,0" FontWeight="Bold"/>
+                                                <controls:NumberSegmentBox x:Name="TaskStartDayBox"
+                                                                           Min="1" Max="31"
+                                                                           Width="46" FontSize="13"
+                                                                           Text="{Binding SelectedTask.StartDayText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           Classes.invalid="{Binding SelectedTask.IsStartDateTextInvalid}"
+                                                                           ToolTip.Tip="日（01-31），该月没有这一天会描红"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" x:Name="TaskCalendarButton"
+                                                    Content="📅"
+                                                    Margin="6,0,0,0" Padding="9,4" FontSize="13"
+                                                    ToolTip.Tip="点开日历选择日期">
+                                                <Button.Flyout>
+                                                    <Flyout Placement="Bottom">
+                                                        <Calendar SelectedDate="{Binding SelectedTask.StartDateCalendar, Mode=TwoWay}"
+                                                                  DisplayDate="{Binding SelectedTask.StartDate, Mode=OneWay}"/>
+                                                    </Flyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                            <!-- 时间拆成"时 / 分 / 秒"三个两位框：敲 5 就覆盖成 5（满位无选区时自动清空重输），
+                                                 离开框时补成 05 并夹到范围内（时 23、分秒 59）。同样不做"点进去就全选"。 -->
+                                            <StackPanel Grid.Column="2"
+                                                        Orientation="Horizontal"
+                                                        Margin="8,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        IsVisible="{Binding SelectedTask.NeedsTimeOfDay}">
+                                                <controls:NumberSegmentBox x:Name="TaskHourBox"
+                                                                           Max="23"
+                                                                           Width="52" FontSize="13"
+                                                                           Text="{Binding SelectedTask.TimeHourText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           ToolTip.Tip="小时（00-23），离开输入框时自动补零"/>
+                                                <TextBlock Text=":" VerticalAlignment="Center" Margin="1,0" FontWeight="Bold"/>
+                                                <controls:NumberSegmentBox x:Name="TaskMinuteBox"
+                                                                           Max="59"
+                                                                           Width="52" FontSize="13"
+                                                                           Text="{Binding SelectedTask.TimeMinuteText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           ToolTip.Tip="分钟（00-59），离开输入框时自动补零"/>
+                                                <TextBlock Text=":" VerticalAlignment="Center" Margin="1,0" FontWeight="Bold"/>
+                                                <controls:NumberSegmentBox x:Name="TaskSecondBox"
+                                                                           Max="59"
+                                                                           Width="52" FontSize="13"
+                                                                           Text="{Binding SelectedTask.TimeSecondText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                                           KeyDown="OnStartDateKeyDown"
+                                                                           ToolTip.Tip="秒（00-59），离开输入框时自动补零"/>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="3"
+                                                      Width="82" Margin="8,0,0,0"
+                                                      ItemsSource="{Binding AvailableWeekDays}"
+                                                      SelectedItem="{Binding SelectedTask.WeekDay}"
+                                                      IsVisible="{Binding SelectedTask.NeedsWeekly}">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="sys:DayOfWeek">
+                                                        <TextBlock Text="{Binding Converter={StaticResource TaskEnumText}}"/>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="间隔(分钟):"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   IsVisible="{Binding SelectedTask.NeedsInterval}"/>
+                                        <NumericUpDown Grid.Row="4" Grid.Column="1"
+                                                       Value="{Binding SelectedTask.IntervalMinutesValue, Mode=TwoWay}"
+                                                       Minimum="1" Maximum="100000" Increment="1"
+                                                       FormatString="0" FontSize="13" Width="120"
+                                                       HorizontalAlignment="Left"
+                                                       IsVisible="{Binding SelectedTask.NeedsInterval}"/>
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="Auto,Auto,*">
+                                        <CheckBox Grid.Column="0" Content="启用这个任务"
+                                                  IsChecked="{Binding SelectedTask.Enabled}"/>
+                                        <TextBlock Grid.Column="1" Text="超时(秒):" VerticalAlignment="Center"
+                                                   Margin="16,0,6,0"/>
+                                        <NumericUpDown Grid.Column="2"
+                                                       x:Name="TaskTimeoutBox"
+                                                       Value="{Binding SelectedTask.TimeoutSecondsValue, Mode=TwoWay}"
+                                                       Minimum="5" Maximum="86400" Increment="5"
+                                                       FormatString="0" FontSize="13" Width="110"
+                                                       HorizontalAlignment="Left"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}"/>
+
+                                    <TextBlock Text="脚本内容在「📄 脚本库」里维护 —— 这里只选「用哪个脚本」。同一个脚本可以被多个任务共用，改一次全都生效。"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <TextBlock Text="{Binding TaskScriptInfoText}"
+                                               FontSize="12" TextWrapping="Wrap"/>
+
+                                    <Grid ColumnDefinitions="*,*,Auto,Auto">
+                                        <Button Grid.Column="0" x:Name="TaskSaveButton"
+                                                Content="💾 保存任务"
+                                                Margin="0,0,4,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Command="{Binding SaveScheduledTaskCommand}"/>
+                                        <Button Grid.Column="1"
+                                                Content="▶ 立即执行"
+                                                Margin="4,0,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Center"
+                                                Command="{Binding RunScheduledTaskNowCommand}"/>
+                                        <Button Grid.Column="2" x:Name="StopSelectedTaskButton"
+                                                Content="⏹ 停止"
+                                                Margin="4,0,0,0"
+                                                Padding="10,2"
+                                                VerticalAlignment="Stretch"
+                                                ToolTip.Tip="中断选中任务正在执行的脚本"
+                                                IsVisible="{Binding SelectedTask.IsRunning}"
+                                                Command="{Binding StopSelectedTaskCommand}"/>
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding TaskNextRunText}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0,0,0"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource SystemAccentColor}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+                    </controls:ResponsiveTwoColumnPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="ℹ 关于">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                    <StackPanel Spacing="12" MaxWidth="760" HorizontalAlignment="Left">
+
+                        <!-- 头部：logo + 名称 + 版本 -->
+                        <Border Background="{DynamicResource SystemChromeLowColor}"
+                                CornerRadius="8" Padding="16">
+                            <StackPanel Orientation="Horizontal" Spacing="16">
+                                <Image x:Name="AboutLogoImage"
+                                       Source="/Assets/logo-160.png"
+                                       Width="80" Height="80"
+                                       Stretch="Uniform"/>
+                                <StackPanel VerticalAlignment="Center" Spacing="5">
+                                    <TextBlock x:Name="AboutNameText"
+                                               Text="{Binding AboutName}"
+                                               FontSize="22" FontWeight="Bold"/>
+                                    <TextBlock Text="{Binding AboutDescription}"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock x:Name="AboutVersionTextBlock"
+                                               Text="{Binding AboutVersionText}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource SystemAccentColor}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 运行环境 -->
+                        <Border Background="{DynamicResource SystemChromeLowColor}"
+                                CornerRadius="8" Padding="16">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="运行环境" FontWeight="Bold" FontSize="15"/>
+                                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+                                    <TextBlock Grid.Row="0" Text="作者"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1"
+                                               x:Name="AboutAuthorTextBlock"
+                                               Text="{Binding AboutAuthorText}" FontWeight="SemiBold"/>
+
+                                    <TextBlock Grid.Row="1" Text="B 站主页"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <Button Grid.Row="1" Grid.Column="1"
+                                            x:Name="AboutBilibiliButton"
+                                            Content="{Binding AboutBilibiliText}"
+                                            Command="{Binding OpenBilibiliCommand}"
+                                            Padding="0" Background="Transparent" BorderThickness="0"
+                                            HorizontalAlignment="Left"
+                                            Foreground="{DynamicResource SystemAccentColor}"
+                                            ToolTip.Tip="点击用默认浏览器打开"
+                                            Cursor="Hand"/>
+
+                                    <TextBlock Grid.Row="2" Text="操作系统"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1"
+                                               x:Name="AboutWindowsTextBlock"
+                                               Text="{Binding AboutWindowsText}"/>
+
+                                    <TextBlock Grid.Row="3" Text=".NET 运行时"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1"
+                                               x:Name="AboutDotNetTextBlock"
+                                               Text="{Binding AboutDotNetText}"/>
+
+                                    <TextBlock Grid.Row="4" Text="Avalonia"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="4" Grid.Column="1"
+                                               x:Name="AboutAvaloniaTextBlock"
+                                               Text="{Binding AboutAvaloniaText}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 内存占用 -->
+                        <Border Background="{DynamicResource SystemChromeLowColor}"
+                                CornerRadius="8" Padding="16">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBlock Text="内存占用" FontWeight="Bold" FontSize="15"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding AboutUptimeText}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,10,0"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <Button Grid.Column="2"
+                                            x:Name="AboutRefreshButton"
+                                            Content="🔄 刷新"
+                                            Padding="10,3" FontSize="12"
+                                            Command="{Binding RefreshAboutInfoCommand}"/>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
+                                    <TextBlock Grid.Row="0" Text="工作集"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1"
+                                               x:Name="MemoryWorkingSetTextBlock"
+                                               Text="{Binding MemoryWorkingSetText}" FontWeight="SemiBold"/>
+
+                                    <TextBlock Grid.Row="1" Text="私有内存"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1"
+                                               x:Name="MemoryPrivateTextBlock"
+                                               Text="{Binding MemoryPrivateText}"/>
+
+                                    <TextBlock Grid.Row="2" Text="托管堆"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1"
+                                               x:Name="MemoryManagedHeapTextBlock"
+                                               Text="{Binding MemoryManagedHeapText}"/>
+
+                                    <TextBlock Grid.Row="3" Text="峰值工作集"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1"
+                                               x:Name="MemoryPeakTextBlock"
+                                               Text="{Binding MemoryPeakText}"/>
+
+                                    <TextBlock Grid.Row="4" Text="线程 / 句柄"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="4" Grid.Column="1"
+                                               x:Name="MemoryThreadsTextBlock"
+                                               Text="{Binding MemoryThreadsText}"/>
+
+                                    <TextBlock Grid.Row="5" Text="GC"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="5" Grid.Column="1"
+                                               x:Name="MemoryGcTextBlock"
+                                               Text="{Binding MemoryGcText}"/>
+
+                                    <TextBlock Grid.Row="6" Text="回收次数"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                                    <TextBlock Grid.Row="6" Grid.Column="1"
+                                               x:Name="MemoryGcCollectionsTextBlock"
+                                               Text="{Binding MemoryGcCollectionsText}"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding MemoryHintText}"
+                                           TextWrapping="Wrap"
+                                           FontSize="12"
+                                           LineHeight="19"
+                                           Foreground="{DynamicResource SystemBaseMediumColor}"/>
+                            </StackPanel>
+                        </Border>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+        </TabControl>
+
+        <!-- 底部状态指示条 -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource SystemChromeLowColor}"
+                CornerRadius="6"
+                Padding="12,6"
+                Margin="0,6,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="🖱 实时光标坐标:" Foreground="{DynamicResource SystemBaseMediumColor}" FontSize="13" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding CurrentMousePosText}" FontWeight="Bold" Foreground="{DynamicResource SystemAccentColor}" FontSize="13" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <TextBlock Grid.Column="2"
+                           Text="{Binding HotkeysSummaryText}"
+                           Foreground="{DynamicResource SystemBaseMediumColor}"
+                           FontSize="12"
+                           VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+    </Grid>
+</Window>
