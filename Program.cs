@@ -260,6 +260,7 @@ sealed partial class Program
         Verify37BatchScript();
         Verify38ScheduledTaskDueAndState();
         Verify39StuckAndStop();
+        Verify40AutoStartAndAdaptiveWindowSize();
 
         Console.WriteLine("[Verification] ALL TESTS PASSED SUCCESSFULLY!");
     }

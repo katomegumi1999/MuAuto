@@ -8,7 +8,7 @@
     <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
 
     <!-- 关于页显示的版本号就读这里（Assembly.GetName().Version），AOT 下也拿得到 -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>MuAuto</Product>
     <Company>沐洵羽</Company>
 
@@ -39,11 +39,37 @@
   -->
   <Target Name="_ForceAvaloniaResourcesBeforeCompile" BeforeTargets="AssignTargetPaths" DependsOnTargets="AddAvaloniaResources" />
 
+  <!--
+    NativeAOT 链接阶段固定要链 advapi32.lib / kernel32.lib 等系统导入库
+    （见 ILCompiler 的 Microsoft.NETCore.Native.Windows.targets 里的 SdkNativeLibrary）。
+    这些 .lib 位于 Windows SDK 的 Lib\<版本>\um\x64 与 ucrt\x64 下。
+
+    部分机器上 vcvarsall.bat 返回的 LIB 只包含 MSVC 目录（Windows SDK 不是以 VS 组件方式
+    安装 / 未被 vcvarsall 识别），link.exe 就会报 LNK1181「无法打开输入文件 advapi32.lib」，
+    Visual Studio 里点发布和命令行 dotnet publish 都会失败。
+
+    这里枚举已安装 Windows SDK 的版本目录，把 um\x64 与 ucrt\x64 补进
+    AdditionalNativeLibraryDirectories：不依赖 vcvarsall 的 LIB，也不写死 SDK 版本号。
+  -->
+  <Target Name="_AddWindowsSdkLibDirectories" BeforeTargets="SetupOSSpecificProps">
+    <PropertyGroup>
+      <_MuAutoWindowsKitsRoot Condition="'$(WindowsSdkDir)' != ''">$(WindowsSdkDir)</_MuAutoWindowsKitsRoot>
+      <_MuAutoWindowsKitsRoot Condition="'$(_MuAutoWindowsKitsRoot)' == ''">$([System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))\Windows Kits\10</_MuAutoWindowsKitsRoot>
+      <_MuAutoWindowsSdkLibRoot>$([System.IO.Path]::Combine('$(_MuAutoWindowsKitsRoot)', 'Lib'))</_MuAutoWindowsSdkLibRoot>
+    </PropertyGroup>
+    <!-- MSBuild 的 Item 通配符只匹配文件不匹配目录，所以用 GetDirectories 列出已安装的 SDK 版本目录 -->
+    <ItemGroup Condition="Exists('$(_MuAutoWindowsSdkLibRoot)')">
+      <_MuAutoWindowsSdkVersion Include="$([System.IO.Directory]::GetDirectories('$(_MuAutoWindowsSdkLibRoot)'))" />
+      <AdditionalNativeLibraryDirectories Include="@(_MuAutoWindowsSdkVersion->'%(Identity)\um\x64')" />
+      <AdditionalNativeLibraryDirectories Include="@(_MuAutoWindowsSdkVersion->'%(Identity)\ucrt\x64')" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>

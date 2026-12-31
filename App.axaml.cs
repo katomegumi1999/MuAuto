@@ -63,6 +63,9 @@ public partial class App : Application
                 DataContext = _viewModel,
             };
 
+            // 在显示之前就按屏幕缩放比例/工作区把窗口尺寸算好，避免第一帧超出屏幕后再跳回来
+            window.FitToScreen();
+
             desktop.MainWindow = window;
 
             SetupFloatingPanel(_viewModel);

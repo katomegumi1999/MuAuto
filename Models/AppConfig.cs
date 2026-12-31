@@ -155,6 +155,14 @@ public class UiConfig
     [JsonPropertyName("floatingPanelTop")]
     public double? FloatingPanelTop { get; set; }
 
+    // ===== 开机自启 =====
+    /// <summary>
+    /// 是否开机自启（写入当前用户注册表 HKCU\...\Run 项）。
+    /// 仅作配置镜像，启动时以注册表实际状态为准（见 AutoStartService / MainViewModel.InitializeAutoStart）。
+    /// </summary>
+    [JsonPropertyName("autoStart")]
+    public bool AutoStart { get; set; } = false;
+
     // ===== 最小进程模式 =====
     /// <summary>
     /// 是否允许在后台空闲一段时间后自动进入最小进程模式。

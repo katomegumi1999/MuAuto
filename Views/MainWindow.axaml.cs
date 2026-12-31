@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using MuAuto.Services;
 using MuAuto.ViewModels;
 
 namespace MuAuto.Views;
@@ -13,9 +16,117 @@ public partial class MainWindow : Window
 {
     public bool IsExplicitExit { get; set; }
 
+    /// <summary>初始尺寸是否已按屏幕算过（之后用户自己拖的大小不再覆盖）。</summary>
+    private bool _initialSizeApplied;
+
+    /// <summary>是否已挂上 Screens.Changed（改系统缩放 / 换显示器时重新收拢窗口）。</summary>
+    private bool _screenHooksAttached;
+
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+
+        // App 在 Show 之前能拿到 Screens 时已经算过了；拿不到时这里兜底
+        FitToScreen();
+        AttachScreenHooks();
+    }
+
+    /// <summary>
+    /// 按当前屏幕的 DPI 缩放比例与工作区重算窗口初始尺寸（见 AdaptiveWindowSizing）。
+    ///
+    /// XAML 里的 Width=1180 Height=720 只是设计基准：在 1080p@150%（逻辑分辨率 1280×720）
+    /// 这类缩放下窗口会比工作区还高，标题栏/底部按钮被挤出屏幕。这里按"工作区 ÷ 缩放"的
+    /// DIP 尺寸夹到屏幕内；大屏则等比放大一些，不至于在 2K/4K 上显得太小。
+    /// 由 App 在显示主窗口之前调用，保证用户看到的第一帧就是合适尺寸。
+    /// </summary>
+    public void FitToScreen()
+    {
+        if (_initialSizeApplied) return;
+
+        try
+        {
+            Screen? screen = Screens?.ScreenFromWindow(this) ?? Screens?.Primary;
+            if (screen is null) return;
+
+            double scale = screen.Scaling > 0 ? screen.Scaling : (RenderScaling > 0 ? RenderScaling : 1.0);
+            AdaptiveWindowSize size = AdaptiveWindowSizing.ComputeForScreen(screen.WorkingArea, scale);
+
+            Width = size.Width;
+            Height = size.Height;
+            _initialSizeApplied = true;
+        }
+        catch
+        {
+            // 拿不到屏幕信息就沿用 XAML 里的设计尺寸，不影响启动
+        }
+    }
+
+    private void AttachScreenHooks()
+    {
+        if (_screenHooksAttached) return;
+        _screenHooksAttached = true;
+
+        try
+        {
+            Screens.Changed += OnScreensChanged;
+        }
+        catch
+        {
+            // 平台不支持屏幕变化通知时忽略
+        }
+    }
+
+    /// <summary>
+    /// 改系统缩放 / 换分辨率 / 把窗口拖到更小的显示器后，窗口若比新工作区还大就收拢回来。
+    /// 只收不放：用户自己调小的尺寸不会被重置。
+    /// </summary>
+    private void OnScreensChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (WindowState != WindowState.Normal) return;
+
+            Screen? screen = Screens?.ScreenFromWindow(this) ?? Screens?.Primary;
+            if (screen is null) return;
+
+            double scale = screen.Scaling > 0 ? screen.Scaling : (RenderScaling > 0 ? RenderScaling : 1.0);
+            double workWidth = screen.WorkingArea.Width / scale;
+            double workHeight = screen.WorkingArea.Height / scale;
+
+            if (!AdaptiveWindowSizing.ExceedsWorkArea(Width, Height, workWidth, workHeight)) return;
+
+            AdaptiveWindowSize size = AdaptiveWindowSizing.Compute(workWidth, workHeight);
+            Width = Math.Min(Width, size.Width);
+            Height = Math.Min(Height, size.Height);
+        }
+        catch
+        {
+            // 尺寸收拢失败不应影响窗口继续使用
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_screenHooksAttached)
+        {
+            try
+            {
+                Screens.Changed -= OnScreensChanged;
+            }
+            catch
+            {
+                // ignore
+            }
+
+            _screenHooksAttached = false;
+        }
+
+        base.OnClosed(e);
     }
 
     protected override void OnDataContextChanged(EventArgs e)

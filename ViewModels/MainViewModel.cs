@@ -28,6 +28,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly IActionPlayer _player;
     private readonly ITrajectoryVisualizer _visualizer;
     private readonly IAutoClickerService _autoClicker;
+    private readonly IAutoStartService _autoStartService;
     private readonly CoordinatePicker _coordPicker = new();
 
     private CancellationTokenSource? _playCts;
@@ -863,7 +864,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         IInputRecorder? recorder = null,
         IActionPlayer? player = null,
         ITrajectoryVisualizer? visualizer = null,
-        IAutoClickerService? autoClicker = null)
+        IAutoClickerService? autoClicker = null,
+        IAutoStartService? autoStartService = null)
     {
         _logger = logger ?? new LoggerService();
         _configService = configService ?? new ConfigService(_logger);
@@ -872,9 +874,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _player = player ?? new ActionPlayer(_logger);
         _visualizer = visualizer ?? new TrajectoryVisualizer();
         _autoClicker = autoClicker ?? new AutoClickerService(_logger);
+        _autoStartService = autoStartService ?? new AutoStartService();
 
         _config = _configService.Load();
         ApplyConfigToViewModel(_config);
+        InitializeAutoStart();
 
         _recorder.ActionCountChanged += OnRecorderActionCountChanged;
         _recorder.MousePositionChanged += OnRecorderMousePositionChanged;
@@ -1002,6 +1006,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         PlayDelaySeconds = ClampDelay(config.Ui.PlayDelaySeconds);
         ShowFloatingPanel = config.Ui.ShowFloatingPanel;
 
+        AutoStartEnabled = config.Ui.AutoStart;
+
         MinimalModeEnabled = config.Ui.MinimalModeEnabled;
         MinimalModeIdleSeconds = ClampMinimalIdleSeconds(config.Ui.MinimalModeIdleSeconds);
 
@@ -1097,6 +1103,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _config.Ui.RecordDelaySeconds = RecordDelaySecondsValue;
         _config.Ui.PlayDelaySeconds = PlayDelaySecondsValue;
         _config.Ui.ShowFloatingPanel = ShowFloatingPanel;
+
+        _config.Ui.AutoStart = AutoStartEnabled;
 
         _config.Ui.MinimalModeEnabled = MinimalModeEnabled;
         _config.Ui.MinimalModeIdleSeconds = MinimalModeIdleSecondsValue;

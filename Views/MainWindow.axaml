@@ -15,6 +15,9 @@
         Width="1180" Height="720"
         CanResize="True"
         WindowStartupLocation="CenterScreen">
+    <!-- Width/Height 只是设计基准：实际启动时由 MainWindow.FitToScreen() 按当前屏幕的
+         DPI 缩放比例与工作区重算（见 Services/AdaptiveWindowSizing.cs），
+         1080p@150%/200% 这类高缩放下也不会超出屏幕。 -->
 
     <Design.DataContext>
         <vm:MainViewModel />
@@ -120,6 +123,9 @@
                         VerticalAlignment="Center">
                     <TextBlock Text="{Binding ActionFileName, StringFormat='宏文件: {0}'}"
                                FontSize="13"
+                               MaxWidth="220"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding ActionFileName, StringFormat='宏文件: {0}'}"
                                Foreground="{DynamicResource SystemBaseMediumColor}"
                                VerticalAlignment="Center"/>
                 </Border>
@@ -974,6 +980,25 @@
                                     <Border Height="1" Background="{DynamicResource SystemChromeMediumColor}" Margin="0,2"/>
 
                                     <Button Content="⚙ 保存所有偏好设置" Click="OnSaveConfigClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 开机自启：写入当前用户注册表 Run 项，无需管理员权限 -->
+                            <Border Background="{DynamicResource SystemChromeLowColor}" CornerRadius="8" Padding="14">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="🚀 开机自启" FontWeight="Bold" FontSize="15"/>
+
+                                    <CheckBox x:Name="AutoStartCheckBox"
+                                              Content="开机自动启动 MuAuto（登录 Windows 后自动运行）"
+                                              IsChecked="{Binding AutoStartEnabled}"/>
+
+                                    <TextBlock Text="{Binding AutoStartStatusText}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
+
+                                    <TextBlock Text="仅写入当前用户注册表 HKCU\Software\Microsoft\Windows\CurrentVersion\Run，无需管理员权限；取消勾选会立即删除该项。"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemBaseMediumColor}"/>
                                 </StackPanel>
                             </Border>
 
